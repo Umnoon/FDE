@@ -1,8 +1,10 @@
-# AI review of every pull request. It only comments; the tests decide.
+# AI review of pull requests from feature/* into develop, and nothing else.
+# It only comments; the tests decide.
 name: ai-review
 
 on:
   pull_request:
+    branches: [develop]
     types: [opened, reopened, ready_for_review, synchronize]
 
 concurrency:
@@ -13,6 +15,7 @@ jobs:
   review:
     # Never for forks: this job holds an API key.
     if: >-
+      startsWith(github.head_ref, 'feature/') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.sender.type != 'Bot'
     runs-on: ubuntu-latest
