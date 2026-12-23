@@ -15,9 +15,10 @@ URL = os.environ.get("DATABASE_URL",
 
 
 def order(order_id="ORD-1", tenant="aurora", total=1500, status="cancelled",
-          payment="bKash"):
+          payment="bKash", cancelled_here=True):
+    flags = {"cancelled_here"} if status == "cancelled" and cancelled_here else set()
     return Order(tenant, order_id, "+8801711000001", "Kurti", 1, total, None,
-                 status, payment)
+                 status, payment, frozenset(flags))
 
 
 class LedgerDatabase(unittest.TestCase):
@@ -63,6 +64,7 @@ class LedgerTests(LedgerDatabase):
         cases = [
             (order(total=2000), "auto"),
             (order(total=2001), "approval"),
+            (order(cancelled_here=False), "approval"),
             (order(status="delivered"), "approval"),
             (order(status="delivered", payment="COD"), "approval"),
             (order(payment="COD"), "nothing"),

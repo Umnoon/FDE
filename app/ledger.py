@@ -37,9 +37,11 @@ def decide(order: Order) -> tuple[str, str]:
         return "nothing", "cash on delivery, so nothing has been paid"
     if order.status != "cancelled":
         return "approval", "eligibility needs a person to check"
+    if "cancelled_here" not in order.flags:
+        return "approval", "cancelled outside this system, may already be refunded"
     if order.total_bdt > APPROVAL_LIMIT_BDT:
         return "approval", f"above BDT {APPROVAL_LIMIT_BDT}"
-    return "auto", "cancelled prepaid order within the limit"
+    return "auto", "prepaid order we cancelled, within the limit"
 
 
 def get(conn, refund_id):
