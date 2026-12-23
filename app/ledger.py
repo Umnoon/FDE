@@ -162,11 +162,30 @@ def release(conn, refund_id, worker: str, error: str, delay_seconds: int) -> str
     return state
 
 
+def hand_over(conn, refund_id, worker: str, reason: str) -> bool:
+    """Stop retrying: something is wrong that only a person can sort out."""
+    with conn.transaction():
+        changed = conn.execute(
+            "UPDATE refunds SET state = 'needs_human', claimed_by = NULL, "
+            "  lease_expires_at = NULL, updated_at = now() "
+            "WHERE id = %s AND state = 'sending' AND claimed_by = %s RETURNING id",
+            (refund_id, worker)).fetchone()
+        if changed:
+            _log(conn, refund_id, worker, "sending", "needs_human", error=reason)
+    return bool(changed)
+
+
 def requeue_stuck(conn) -> int:
-    """Queue again any refund whose worker died while sending it."""
+    """Queue again any refund that nothing is going to pick up.
+
+    That is one whose worker died while sending it, or one still `ready` five
+    minutes after its message was published, so the message must be lost.
+    """
     with conn.transaction():
         return conn.execute(
             "INSERT INTO outbox (refund_id) SELECT r.id FROM refunds r "
-            "WHERE r.state = 'sending' AND r.lease_expires_at < now() "
-            "AND NOT EXISTS (SELECT 1 FROM outbox o "
-            "  WHERE o.refund_id = r.id AND o.published_at IS NULL)").rowcount
+            "WHERE ((r.state = 'sending' AND r.lease_expires_at < now()) "
+            "    OR (r.state = 'ready' AND r.updated_at < now() - interval '5 minutes')) "
+            "AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.refund_id = r.id "
+            "  AND (o.published_at IS NULL "
+            "    OR o.published_at > now() - interval '10 seconds'))").rowcount

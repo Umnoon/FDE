@@ -20,7 +20,9 @@ def order(order_id="ORD-1", tenant="aurora", total=1500, status="cancelled",
                  status, payment)
 
 
-class LedgerTests(unittest.TestCase):
+class LedgerDatabase(unittest.TestCase):
+    """A fresh set of tables for each test. Has no tests of its own."""
+
     def setUp(self):
         # A private schema per test, so tests never touch development data.
         self.schema = f"test_{uuid.uuid4().hex}"
@@ -56,6 +58,7 @@ class LedgerTests(unittest.TestCase):
         self.conn.execute("UPDATE refunds SET lease_expires_at = now() - interval "
                           "'1 second' WHERE id = %s", (refund_id,))
 
+class LedgerTests(LedgerDatabase):
     def test_decision_rules(self):
         cases = [
             (order(total=2000), "auto"),
@@ -97,7 +100,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_dead_workers_refund_is_queued_again_and_taken_over(self):
         row, _, _ = ledger.request_refund(self.conn, order(), "e1")
-        self.conn.execute("UPDATE outbox SET published_at = now()")
+        self.conn.execute("UPDATE outbox SET published_at = now() - interval '1 minute'")
         ledger.claim(self.conn, row["id"], "worker-1")
         self.assertEqual(ledger.requeue_stuck(self.conn), 0)  # still alive
         self.expire_lease(row["id"])
