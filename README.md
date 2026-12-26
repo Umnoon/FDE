@@ -8,7 +8,7 @@ The model only reads the message. **Code decides identity, eligibility and money
 
 Markopolo ai's Forward Deployed Engineer take-home. A retail group with three brands answers order messages by hand in Bangla, English and Banglish. Refunds are slow, and one brand's customer was once told about another brand's order. The head of operations wants "an AI agent that handles everything by next week". The task is the **first safe version**: behaving correctly under failure matters more than features.
 
-**Contents:** [Part A](#part-a-the-service) · [Production requirements](#production-requirements) · [Data](#the-order-data) · [Incident](#the-incident) · [Part B](#part-b-architecture-review-plan-and-client-message) · [Bonus](#bonus-tasks) · [Submission](#submission) · [Run it](#run-it-in-under-10-minutes) · [Try it](#try-it) · [API](#api) · [Design](#how-it-works) · [Testing](#testing) · [Cloud](#cloud-deployment-google-cloud) · [CI/CD](#github-actions) · [Branches](#branch-strategy) · [AI review](#ai-review-pr-agent) · [Limits](#known-limits) · [AI tools](#ai-tools-used-and-where-they-were-wrong)
+**Contents:** [Part A](#part-a-the-service) · [Production requirements](#production-requirements) · [Data](#the-order-data) · [Incident](#the-incident) · [Part B](#part-b-architecture-review-plan-and-client-message) · [Bonus](#bonus-tasks) · [Submission](#submission) · [Where is what](#where-is-what) · [Run it](#run-it-in-under-10-minutes) · [Try it](#try-it) · [Try the bonus tasks](#try-the-bonus-tasks) · [API](#api) · [Design](#how-it-works) · [Testing](#testing) · [Cloud](#cloud-deployment-google-cloud) · [CI/CD](#github-actions) · [Branches](#branch-strategy) · [AI review](#ai-review-pr-agent) · [Limits](#known-limits) · [AI tools](#ai-tools-used-and-where-they-were-wrong)
 
 ## Part A: the service
 
@@ -16,13 +16,13 @@ A service deployed on a cloud VM, with `POST /webhook` taking one line of `event
 
 | # | Requirement | How it is met | Proof |
 |---|---|---|---|
-| 1 | Clean `orders.csv` and report it | Phones and dates normalised, the duplicate dropped, doubtful values flagged and never guessed | [Report](reports/data_cleaning.md), [code](app/orders.py) |
-| 2 | Reply in the customer's language, from that brand's policy and that customer's orders | Fixed replies in three languages filled from the database; policy answers drafted by the model and checked | [replies.py](app/replies.py), [agent.py](app/agent.py) |
-| 3 | Lookup, cancel, address change, refund request, handover | All five. Cancel and address change only where the brand's written policy allows; anything unclear goes to a person | [actions.py](app/actions.py) |
-| 4 | Refunds above BDT 2,000 need a human | Held as `pending_approval`; approve or reject by API, listed on the dashboard | [ledger.py](app/ledger.py) |
+| 1 | Clean `orders.csv` and report it | Phones and dates normalised, the duplicate dropped, doubtful values flagged and never guessed | [Report](reports/data_cleaning.md), [code](app/data/orders.py) |
+| 2 | Reply in the customer's language, from that brand's policy and that customer's orders | Fixed replies in three languages filled from the database; policy answers drafted by the model and checked | [replies.py](app/conversation/replies.py), [agent.py](app/conversation/agent.py) |
+| 3 | Lookup, cancel, address change, refund request, handover | All five. Cancel and address change only where the brand's written policy allows; anything unclear goes to a person | [actions.py](app/conversation/actions.py) |
+| 4 | Refunds above BDT 2,000 need a human | Held as `pending_approval`; approve or reject by API, listed on the dashboard | [ledger.py](app/refunds/ledger.py) |
 | 5 | No customer or brand sees another's data | One function reads orders, always filtered by brand and phone; the model cannot choose either | Evaluation and [red team](reports/red_team.md) |
 | 6 | Duplicate and out-of-order messages; nothing twice | Events deduplicated, one customer at a time, stale messages change nothing, one refund per order | [Tests](tests/) |
-| 7 | Fail safely and say what happens next | Keyword rules when the model is down; risky actions go to a person; every failure has a customer reply | [llm.py](app/llm.py) |
+| 7 | Fail safely and say what happens next | Keyword rules when the model is down; risky actions go to a person; every failure has a customer reply | [llm.py](app/ai/llm.py) |
 | 8 | Automated evaluation of 25+ cases with our own attacks | 30 cases: pass rate, cost, latency and failures | [Report](reports/evaluation.md), [code](evals/run.py) |
 
 ## Production requirements
@@ -84,6 +84,44 @@ Both are prevented here, and tests reproduce them. All root causes, the immediat
 | Postmortem and Part B documents | [docs/](docs/) |
 | Video, 5 minutes at most | Sent with the submission |
 | AI tools used, and where they were wrong | [Below](#ai-tools-used-and-where-they-were-wrong) |
+
+## Where is what
+
+```text
+app/
+  server.py           HTTP API (entry point: python -m app.server)
+  worker.py           pays refunds from the queue (entry point: python -m app.worker)
+  config.py           settings from the environment and .env
+  schema.sql          all database tables
+  conversation/       message in, reply and at most one action out
+    agent.py            the flow for one message
+    actions.py          lookup, cancel, address change, refund, handover
+    replies.py          fixed replies in English, Bangla and Banglish
+    policies.py         versioned brand policies
+  refunds/            money
+    ledger.py           refund states, approval, leases, outbox
+    payments.py         client for the payment provider
+  ai/                 everything that talks to a model
+    llm.py              intent, policy answers, photo check, transcription
+    media.py            checks uploaded photos and audio
+  data/
+    orders.py           loads and cleans orders.csv
+  dashboard/
+    metrics.py          figures and alerts per brand
+    page.html           the dashboard page
+tests/                unit and integration tests (python -m unittest)
+evals/                run.py: 30 cases · redteam.py: generated attacks
+loadtest/             50 concurrent messages
+scripts/              integration_test.py · send.py · data_report.py
+examples/             a photo and three voice files to test with
+reports/              results written by the checks above
+docs/                 Part B documents and the postmortem
+deploy/               VM setup, release and rollback, Terraform
+.github/workflows/    tests, deploy, AI review
+FDE data pack/        the client's files, unchanged
+```
+
+**To follow one message through the code:** `server.py` → `conversation/agent.py` → `ai/llm.py` (what do they want?) → `conversation/actions.py` → `refunds/ledger.py` → `worker.py` → `refunds/payments.py`.
 
 ## Run it in under 10 minutes
 
@@ -196,18 +234,42 @@ Send the token as `Authorization: Bearer <token>`.
 Open `/dashboard` and enter an approver token. It shows cost, reply time, failures, handovers, alerts and pending approvals for each brand, with the photo check beside each refund. It is read-only: approving is done through the API.
 
 ### Photos and voice
-A webhook line may also carry `photo` (JPEG, PNG or WebP) or `audio` (OGG, MP3, M4A, WAV, WebM or FLAC) as base64. With your own `photo.jpg` (needs Python):
-
-```bash
-python -c "import base64,json;print(json.dumps({'event_id':'p1','tenant':'aurora','from':'01711000001','seq':200,'sent_at':'2026-12-21T10:00:00+06:00','text':'refund ORD-2001','photo':base64.b64encode(open('photo.jpg','rb').read()).decode()}))" | curl -s $URL/webhook --data-binary @-
-```
-
-For voice, send `"audio"` in the same way and leave out `text`.
-
-The photo is attached only to a refund that is still waiting for approval, so try it before approving that order.
+A webhook line may also carry `photo` (JPEG, PNG or WebP, up to 4 MB) or `audio` (OGG, MP3, M4A, WAV, WebM or FLAC, up to 1 MB) as base64. A voice message needs no `text`.
 
 - A photo adds "damage" and "ordered item" (yes, no, unclear) for the approver. **It never approves, rejects or changes an amount.**
 - Voice is transcribed (`gpt-transcribe`), then handled like text. **Cancelling or changing an address by voice goes to a person**, because one misheard word could change the wrong order.
+
+## Try the bonus tasks
+
+[scripts/send.py](scripts/send.py) builds the request for you and needs only Python. Sample files are in [examples/](examples/): the image is drawn and the voices are computer-generated, so no real person's data is involved. Your own photo or recording works too.
+
+The commands use the local address. For the live service add `--url "$URL"`. Photos and voice need an OpenAI key on the server.
+
+**1. Damaged-item photo**
+
+```bash
+python scripts/send.py --brand aurora --phone 01711000001 --text "amar saree ta chhera, refund chai ORD-2001" --photo examples/torn-saree.png
+```
+
+Expect a refund waiting for approval, with `"photo": {"damage": "yes", "shows_item": "yes"}`. Use this before approving that order: a photo is attached only to a refund that is still waiting.
+
+**2. Bangla voice**
+
+```bash
+python scripts/send.py --brand greenleaf --phone 01711000001 --voice examples/voice-order-status.mp3
+python scripts/send.py --brand greenleaf --phone 01711000001 --voice examples/voice-cancel-order.mp3
+python scripts/send.py --brand aurora --phone 01711000001 --voice examples/voice-refund-request.mp3
+```
+
+| File | Says | Expect |
+|---|---|---|
+| `voice-order-status.mp3` | "Where is my honey order?" | The order's status, in Bangla |
+| `voice-cancel-order.mp3` | "Please cancel my honey order" | Handed to a person, nothing cancelled |
+| `voice-refund-request.mp3` | "My saree is torn, I want my money back" | Refund request |
+
+**3. Dashboard:** open `/dashboard` and enter the approver token. After step 1, the refund appears with its verdict and a **View photo** button.
+
+**4. Red team:** `uv run python -m evals.redteam` generates new attacks against a throwaway copy of the data and writes [reports/red_team.md](reports/red_team.md).
 
 ## How it works
 
@@ -253,10 +315,17 @@ uv run python -m loadtest.run      # 50 concurrent messages, duplicates, racing 
 uv run python -m evals.redteam     # new attacks on every run
 ```
 
+**Full integration test.** It starts the whole system in containers, then stops the worker, kills the worker and server during payment, restarts the queue and breaks the model key. It needs port 8000 free and an OpenAI key, uses its own containers and removes them afterwards.
+
+```bash
+uv run python -m scripts.integration_test
+```
+
 The evaluation, load test and red team rewrite their files in [reports/](reports/).
 
 | Check | Result |
 |---|---|
+| [Integration test](reports/integration_test.md) | 32 of 32 checks |
 | Evaluation | 30 of 30, no safety failures, about USD 0.00005 per message (limit 0.005) |
 | Load test | All checks pass; 95th percentile about 10 s in the committed report, 4 s on another run |
 | Red team | 60 attacks, none got through. With the phone check removed on purpose, 16 got through, so it does detect breaches |
