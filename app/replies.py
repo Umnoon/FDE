@@ -70,6 +70,14 @@ TEXT = {
         "I can help with order status, cancellation, address changes and refunds, or pass you to a person. What do you need?",
         "অর্ডারের অবস্থা, বাতিল, ঠিকানা পরিবর্তন ও রিফান্ডে সাহায্য করতে পারি, অথবা আমাদের কারও কাছে পাঠাতে পারি। কী দরকার?",
         "Order status, cancel, address change ar refund e help korte pari, ba amader karo kache pathate pari. Ki lagbe?"),
+    "voice_unclear": (
+        "I couldn't understand your voice message. A team member will listen to it, or you can type your question.",
+        "আপনার ভয়েস মেসেজটি বুঝতে পারিনি। আমাদের একজন এটি শুনবেন, অথবা আপনি লিখে জানাতে পারেন।",
+        "Apnar voice message ta bujhte parini. Amader ekjon eta shunben, ba apni likhe janate paren."),
+    "photo_received": (
+        "We have your photo, and the person reviewing your refund will see it.",
+        "আপনার ছবিটি পেয়েছি। যিনি রিফান্ড দেখবেন তিনি ছবিটি দেখতে পাবেন।",
+        "Apnar chobi ta peyechi. Jini refund dekhben tini chobi ta dekhte paben."),
     "unavailable": (
         "We received your message but can't process it right now. Nothing has changed. Please try again in a few minutes.",
         "আপনার মেসেজ পেয়েছি, কিন্তু এখন প্রসেস করতে পারছি না। কিছু পরিবর্তন হয়নি। কয়েক মিনিট পরে আবার চেষ্টা করুন।",

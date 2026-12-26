@@ -7,3 +7,5 @@ __pycache__/
 .terraform/
 *.tfstate*
 *.tfvars
+samples/
+video/

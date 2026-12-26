@@ -110,3 +110,17 @@ CREATE TABLE IF NOT EXISTS policies (
     created_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant, version)
 );
+
+-- A customer's photo of the item and what the vision model saw in it. It informs
+-- the approver and never changes the state of a refund.
+CREATE TABLE IF NOT EXISTS refund_photos (
+    refund_id   bigint NOT NULL REFERENCES refunds,
+    sha256      text NOT NULL,
+    mime        text NOT NULL,
+    image       bytea NOT NULL,
+    damage      text NOT NULL,     -- yes, no, unclear or not_checked
+    shows_item  text NOT NULL,     -- yes, no, unclear or not_checked
+    model       text NOT NULL,
+    at          timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (refund_id, sha256)
+);

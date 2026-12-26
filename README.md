@@ -20,9 +20,19 @@ Needs Docker. Put secrets in `.env`:
 | `GET /approvals` | Refunds waiting for a person |
 | `POST /refunds/{id}/approve` or `/reject` | Decide (first decision wins) |
 | `GET /audit?tenant=..&event_id=..` or `&order_id=..` | Who or what decided, from which inputs, when |
+| `GET /dashboard` | Page with cost, speed, failures, alerts and pending approvals per brand; asks for a token |
+| `GET /metrics`, `GET /refunds/{id}/photo` | The figures behind it, and a customer's photo |
 | `POST /policies` | `{tenant, effective_from, body, rules}`: new version, no redeploy |
 
-All but `/webhook` and `/healthz` need `Authorization: Bearer <approver token>`.
+All but `/webhook`, `/healthz` and the empty `/dashboard` page need `Authorization: Bearer <approver token>`.
+
+## Photos and voice
+A webhook line may also carry `photo` (JPEG, PNG or WebP) or `audio` (OGG, MP3, M4A, WAV, WebM or FLAC) as base64:
+
+    python -c "import base64,json;print(json.dumps({'event_id':'p1','tenant':'aurora','from':'01711000001','seq':1,'sent_at':'2026-12-21T10:00:00+06:00','text':'refund ORD-2001','photo':base64.b64encode(open('photo.jpg','rb').read()).decode()}))" | curl -s localhost:8000/webhook --data-binary @-
+
+- A photo adds "damage" and "ordered item" (yes, no, unclear) for the approver. It never approves, rejects or changes an amount.
+- Voice is transcribed (`gpt-transcribe`), then handled like text. Cancelling or changing an address by voice goes to a person.
 
 ## Check it
     docker compose up -d --wait
@@ -54,6 +64,9 @@ Reports: [evaluation](reports/evaluation.md), [load test](reports/load_test.md),
 - No delivery dates in the data, so delivered-order refunds always go to a person.
 - Ordering assumes a customer's `seq` keeps increasing.
 - Approval is an API, with no web page. Handover tickets have no resolve endpoint.
+- The photo check can be wrong: one run called a broken plate undamaged. An approver must look at the photo.
+- Photos are stored unencrypted in the database and never deleted. Voice recordings are not stored.
+- Dashboard alerts show on the page only; nothing is sent. The failed-request count resets on restart.
 - The second model provider has not been exercised against a real service.
 - Terraform and the deploy workflow have not yet been run against a cloud account.
 
