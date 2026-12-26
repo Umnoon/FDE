@@ -82,7 +82,7 @@ TOKEN=local-token-1
 
 ```bash
 while IFS= read -r line; do
-  curl -s $URL/webhook --data-binary "$line"; echo
+  printf '%s' "$line" | curl -s $URL/webhook --data-binary @-; echo
 done < "FDE data pack/fde-data-pack/events.jsonl"
 ```
 
@@ -143,6 +143,8 @@ python -c "import base64,json;print(json.dumps({'event_id':'p1','tenant':'aurora
 ```
 
 For voice, send `"audio"` in the same way and leave out `text`.
+
+The photo is attached only to a refund that is still waiting for approval, so try it before approving that order.
 
 - A photo adds "damage" and "ordered item" (yes, no, unclear) for the approver. **It never approves, rejects or changes an amount.**
 - Voice is transcribed (`gpt-transcribe`), then handled like text. **Cancelling or changing an address by voice goes to a person**, because one misheard word could change the wrong order.
