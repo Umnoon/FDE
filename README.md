@@ -30,7 +30,7 @@ A service deployed on a cloud VM, with `POST /webhook` taking one line of `event
 | Requirement | How it is met | Proof |
 |---|---|---|
 | Unreliable payments: never refund an order twice | Ask the provider before sending and after a timeout; one idempotency key per order; back off and retry. The supplied `mock_payments.py` is unchanged | [worker.py](app/worker.py), [tests](tests/test_worker.py) |
-| Crash safety | Job saved with the decision; leases expire and another worker takes over; after six attempts a person is asked | Tests for a killed worker; checked on the live server |
+| Crash safety | Job saved with the decision; leases expire and another worker takes over; after six attempts a person is asked | Tests for a killed worker. On the live server, a stopped worker paid after restart |
 | 50 concurrent messages, duplicates, two approvers | Passes all checks | [Load test](reports/load_test.md) |
 | Policy changes with an effective date, no redeploy | `POST /policies` adds a version; each decision records the version used | Checked by hand: messages before the date used the old version, after it the new one |
 | Audit: who decided, from what, when | Messages, model, actions, approver and every payment attempt are stored | `GET /audit` |
