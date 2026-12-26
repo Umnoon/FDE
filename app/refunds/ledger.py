@@ -11,11 +11,11 @@ from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.orders import Order
+from app.data.orders import Order
 
 APPROVAL_LIMIT_BDT = 2000
 MAX_ATTEMPTS = 6
-SCHEMA = Path(__file__).with_name("schema.sql")
+SCHEMA = Path(__file__).resolve().parent.parent / "schema.sql"
 
 
 def create_tables(conn):

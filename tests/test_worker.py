@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pika
 
-from app import ledger, worker
-from app.payments import NotPaid, Provider, Unknown
+from app import worker
+from app.refunds import ledger
+from app.refunds.payments import NotPaid, Provider, Unknown
 from tests.test_ledger import LedgerDatabase, order
 
 ROOT = Path(__file__).resolve().parent.parent

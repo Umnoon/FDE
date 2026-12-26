@@ -6,7 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app import config
-from app.actions import DEFAULT_RULES
+from app.conversation.actions import DEFAULT_RULES
 
 
 def _initial_versions(tenant: str) -> list[tuple[date, str]]:

@@ -13,8 +13,8 @@ import time
 import pika
 import psycopg
 
-from app import ledger
-from app.payments import NotPaid, Provider, Refused, Unknown
+from app.refunds import ledger
+from app.refunds.payments import NotPaid, Provider, Refused, Unknown
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://support:local-dev-only@127.0.0.1:5433/support")
