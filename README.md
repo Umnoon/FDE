@@ -4,26 +4,86 @@ Order support for three retail brands (**Aurora** fashion, **ByteKart** electron
 
 The model only reads the message. **Code decides identity, eligibility and money.**
 
-[Run it](#run-it-in-under-10-minutes) · [Try it](#try-it) · [API](#api) · [How it works](#how-it-works) · [Testing](#testing) · [Cloud](#cloud-deployment-google-cloud) · [CI/CD](#github-actions) · [Branches](#branch-strategy) · [AI review](#ai-review-pr-agent) · [Limits](#known-limits) · [AI tools](#ai-tools-used-and-where-they-were-wrong)
+## The assignment
 
-## What is in this repository
+Markopolo ai's Forward Deployed Engineer take-home. A retail group with three brands answers order messages by hand in Bangla, English and Banglish. Refunds are slow, and one brand's customer was once told about another brand's order. The head of operations wants "an AI agent that handles everything by next week". The task is the **first safe version**: behaving correctly under failure matters more than features.
+
+**Contents:** [Part A](#part-a-the-service) · [Production requirements](#production-requirements) · [Data](#the-order-data) · [Incident](#the-incident) · [Part B](#part-b-architecture-review-plan-and-client-message) · [Bonus](#bonus-tasks) · [Submission](#submission) · [Run it](#run-it-in-under-10-minutes) · [Try it](#try-it) · [API](#api) · [Design](#how-it-works) · [Testing](#testing) · [Cloud](#cloud-deployment-google-cloud) · [CI/CD](#github-actions) · [Branches](#branch-strategy) · [AI review](#ai-review-pr-agent) · [Limits](#known-limits) · [AI tools](#ai-tools-used-and-where-they-were-wrong)
+
+## Part A: the service
+
+A service deployed on a cloud VM, with `POST /webhook` taking one line of `events.jsonl` and returning the reply and any action.
+
+| # | Requirement | How it is met | Proof |
+|---|---|---|---|
+| 1 | Clean `orders.csv` and report it | Phones and dates normalised, the duplicate dropped, doubtful values flagged and never guessed | [Report](reports/data_cleaning.md), [code](app/orders.py) |
+| 2 | Reply in the customer's language, from that brand's policy and that customer's orders | Fixed replies in three languages filled from the database; policy answers drafted by the model and checked | [replies.py](app/replies.py), [agent.py](app/agent.py) |
+| 3 | Lookup, cancel, address change, refund request, handover | All five. Cancel and address change only where the brand's written policy allows; anything unclear goes to a person | [actions.py](app/actions.py) |
+| 4 | Refunds above BDT 2,000 need a human | Held as `pending_approval`; approve or reject by API, listed on the dashboard | [ledger.py](app/ledger.py) |
+| 5 | No customer or brand sees another's data | One function reads orders, always filtered by brand and phone; the model cannot choose either | Evaluation and [red team](reports/red_team.md) |
+| 6 | Duplicate and out-of-order messages; nothing twice | Events deduplicated, one customer at a time, stale messages change nothing, one refund per order | [Tests](tests/) |
+| 7 | Fail safely and say what happens next | Keyword rules when the model is down; risky actions go to a person; every failure has a customer reply | [llm.py](app/llm.py) |
+| 8 | Automated evaluation of 25+ cases with our own attacks | 30 cases: pass rate, cost, latency and failures | [Report](reports/evaluation.md), [code](evals/run.py) |
+
+## Production requirements
+
+| Requirement | How it is met | Proof |
+|---|---|---|
+| Unreliable payments: never refund an order twice | Ask the provider before sending and after a timeout; one idempotency key per order; back off and retry. The supplied `mock_payments.py` is unchanged | [worker.py](app/worker.py), [tests](tests/test_worker.py) |
+| Crash safety | Job saved with the decision; leases expire and another worker takes over; after six attempts a person is asked | Tests for a killed worker; checked on the live server |
+| 50 concurrent messages, duplicates, two approvers | Passes all checks | [Load test](reports/load_test.md) |
+| Policy changes with an effective date, no redeploy | `POST /policies` adds a version; each decision records the version used | Checked by hand: messages before the date used the old version, after it the new one |
+| Audit: who decided, from what, when | Messages, model, actions, approver and every payment attempt are stored | `GET /audit` |
+| Infrastructure as code; CI that blocks a failing release and rolls back | Docker Compose, setup script, Terraform, GitHub Actions | Release works. **Rollback is built but has not been tried** |
+| Model outage and cost under USD 0.005 a message | Keyword rules when the model is down; about USD 0.00005 a message, 0.0005 for voice | Evaluation report. A second model provider is supported but **untested** |
+
+## The order data
+
+185 rows were read and **184 loaded**, none rejected.
+
+- **Fixed:** 134 phone formats, 107 date formats and 1 duplicate row.
+- **Could not decide (28 orders):** 26 have no status, one has a negative total and one an impossible date. They load with a flag, and an action that depends on that field goes to a person.
+- **61 order IDs are used by more than one brand**, so an order is identified by brand and ID together.
+
+Full list: [reports/data_cleaning.md](reports/data_cleaning.md).
+
+## The incident
+
+On 18 December **12 orders were refunded twice, BDT 16,510 in excess**, by two routes:
+
+- **Timeout (7 orders):** the worker treated a 5 s timeout as failure and paid again, but the provider had completed the first request.
+- **Redelivery (5 orders):** a 41 s model call outlasted the queue's 30 s visibility timeout, so a second worker paid the same job.
+
+Both are prevented here, and tests reproduce them. All root causes, the immediate fix and what is still to do: [docs/postmortem.md](docs/postmortem.md).
+
+## Part B: architecture, review, plan and client message
+
+| Task | Summary | Full document |
+|---|---|---|
+| Architecture for 200 brands and 1M messages a day | Partitioned stream keyed by brand and customer, row-level security, model router, about USD 4,800 a month on rough assumptions. Least sure about: a shared database, and templated replies | [architecture.md](docs/architecture.md) |
+| Review of `pr/refund.py` | **Request changes:** it can pay twice, mark failed refunds as paid, allow SQL injection and cross brands. 15 findings by severity | [code-review.md](docs/code-review.md) |
+| Plan for two juniors over two weeks | One takes operations, one conversation; I keep money and access control and review everything | [team-plan.md](docs/team-plan.md) |
+| Message to the head of operations | A supervised pilot next week, not "everything", and why | [client-message.md](docs/client-message.md) |
+
+## Bonus tasks
+
+| Task | What was built |
+|---|---|
+| Damaged-item photo check | A vision model tells the approver whether damage and the ordered item are visible. It never decides the refund |
+| Bangla voice messages | Transcribed, then handled like text; cancel and address changes go to a person |
+| Per-brand dashboard with alerts | Cost, latency, failures and pending approvals at `/dashboard` |
+| Automated red-team run | New attacks every run, judged by code; runs in CI. [Report](reports/red_team.md) |
+
+## Submission
 
 | Asked for | Where |
 |---|---|
-| Service with `POST /webhook` | [app/](app/) |
-| Order cleaning report | [reports/data_cleaning.md](reports/data_cleaning.md) |
-| Evaluation (30 cases) | [reports/evaluation.md](reports/evaluation.md) |
-| Load test (50 concurrent) | [reports/load_test.md](reports/load_test.md) |
-| Postmortem | [docs/postmortem.md](docs/postmortem.md) |
-| Architecture | [docs/architecture.md](docs/architecture.md) |
-| Code review of `pr/refund.py` | [docs/code-review.md](docs/code-review.md) |
-| Team plan | [docs/team-plan.md](docs/team-plan.md) |
-| Client message | [docs/client-message.md](docs/client-message.md) |
-| Infrastructure as code | [deploy/](deploy/), [docker-compose.yml](docker-compose.yml), [.github/workflows/](.github/workflows/) |
-
-**Bonus tasks:** [damaged-item photo check](#photos-and-voice), [Bangla voice messages](#photos-and-voice), [per-brand dashboard with alerts](#dashboard), [automated red team](reports/red_team.md).
-
-The live URL and an approver token are sent with the submission, not stored here.
+| Git repository with history, and a README that runs it in under 10 minutes | This repository; [run it](#run-it-in-under-10-minutes) |
+| Live URL, kept up for 7 days | Sent with the submission, with an approver token |
+| Evaluation and load test reports | [reports/](reports/) |
+| Postmortem and Part B documents | [docs/](docs/) |
+| Video, 5 minutes at most | Sent with the submission |
+| AI tools used, and where they were wrong | [Below](#ai-tools-used-and-where-they-were-wrong) |
 
 ## Run it in under 10 minutes
 
