@@ -65,6 +65,7 @@ Reports: [evaluation](reports/evaluation.md), [load test](reports/load_test.md),
 - Ordering assumes a customer's `seq` keeps increasing.
 - Approval is an API, with no web page. Handover tickets have no resolve endpoint.
 - The photo check can be wrong: one run called a broken plate undamaged. An approver must look at the photo.
+- Spoken order numbers are not picked up ("ORD two zero zero three" comes through as words). With one order at that brand it is used and named in the reply; with several, the customer is asked which and has to type it.
 - Photos are stored unencrypted in the database and never deleted. Voice recordings are not stored.
 - Dashboard alerts show on the page only; nothing is sent. The failed-request count resets on restart.
 - The second model provider has not been exercised against a real service.
