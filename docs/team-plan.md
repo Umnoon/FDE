@@ -13,7 +13,7 @@ I own the money and access-control code and review every change. Juniors A and B
 ## What we will not build
 Automatic approval above BDT 2,000, automatic refunds for delivered goods, model-written promises, multi-region.
 
-Voice messages, the photo check and the dashboard exist as prototypes. None of us will spend these two weeks hardening voice or photos, and both stay **off for the pilot**. Longer term the dashboard's figures move to a monitoring tool.
+Voice messages, the photo check and the dashboard exist as prototypes. None of us will spend these two weeks hardening voice or photos, and the pilot channel will send **text only**. Longer term the dashboard's figures move to a monitoring tool.
 
 ## How I check their work
 - Small pull requests into `develop`; tests, evaluation and AI review must run, and I review each one. The AI review advises only.
