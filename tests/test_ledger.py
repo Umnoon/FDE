@@ -7,8 +7,8 @@ from threading import Barrier
 
 import psycopg
 
-from app import ledger
-from app.orders import Order
+from app.refunds import ledger
+from app.data.orders import Order
 
 URL = os.environ.get("DATABASE_URL",
                      "postgresql://support:local-dev-only@127.0.0.1:5433/support")

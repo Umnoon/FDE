@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from app.orders import load_orders
+from app.data.orders import load_orders
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "FDE data pack" / "fde-data-pack" / "orders.csv"

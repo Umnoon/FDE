@@ -14,8 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 
-from app import config, llm, server
-from app.orders import load_orders
+from app import config, server
+from app.ai import llm
+from app.data.orders import load_orders
 
 
 def call(url, body=None, token=None, method=None):

@@ -5,9 +5,10 @@ from datetime import datetime
 
 from psycopg.types.json import Jsonb
 
-from app import actions, llm, media, policies
-from app.actions import Customer, Result
-from app.replies import say
+from app.ai import llm, media
+from app.conversation import actions, policies
+from app.conversation.actions import Customer, Result
+from app.conversation.replies import say
 
 CHANGES = {"cancel", "change_address", "refund"}
 

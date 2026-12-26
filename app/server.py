@@ -26,12 +26,16 @@ from urllib.parse import parse_qs, urlparse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app import actions, agent, config, ledger, llm, metrics, policies
-from app.orders import load_orders
-from app.replies import say
+from app import config
+from app.ai import llm
+from app.conversation import actions, agent, policies
+from app.dashboard import metrics
+from app.refunds import ledger
+from app.data.orders import load_orders
+from app.conversation.replies import say
 
 log = logging.getLogger("server")
-PAGE = (config.ROOT / "app" / "dashboard.html")
+PAGE = config.ROOT / "app" / "dashboard" / "page.html"
 
 
 def make_pool(url=None, **kwargs) -> ConnectionPool:
