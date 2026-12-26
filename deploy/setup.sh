@@ -2,7 +2,8 @@
 # One-time setup of a fresh Ubuntu VM. Usage: sudo bash setup.sh <repository url>
 set -euo pipefail
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
-usermod -aG docker ubuntu
+owner="${SUDO_USER:-root}"
+usermod -aG docker "$owner"
 apt-get install -y git >/dev/null
 [ -d /opt/app/.git ] || git clone "$1" /opt/app
 cd /opt/app
@@ -12,6 +13,6 @@ if [ ! -f .env ]; then
     "$(secret)" "$(secret)" "$(secret)" > .env
   chmod 600 .env
 fi
-chown -R ubuntu:ubuntu /opt/app
+chown -R "$owner:" /opt/app
 echo "Now put your key in /opt/app/.env, then run:"
 echo "  cd /opt/app && docker compose --profile app up -d --build --wait"
