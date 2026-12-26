@@ -6,12 +6,19 @@ Approver only (Authorization: Bearer <token>):
 GET  /approvals                        refunds waiting for a decision
 POST /refunds/<id>/approve | reject
 GET  /audit?tenant=..&event_id=..  or  &order_id=..
+GET  /refunds/<id>/photo               the customer's latest photo
+GET  /metrics                          figures and alerts per brand
 POST /policies                         {tenant, effective_from, body, rules}
+
+GET  /dashboard                        a page that shows the above; asks for a token
+
+A webhook line may also carry "photo" or "audio", as base64.
 """
 import hmac
 import json
 import logging
 import re
+from collections import Counter
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -19,11 +26,12 @@ from urllib.parse import parse_qs, urlparse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app import actions, agent, config, ledger, llm, policies
+from app import actions, agent, config, ledger, llm, metrics, policies
 from app.orders import load_orders
 from app.replies import say
 
 log = logging.getLogger("server")
+PAGE = (config.ROOT / "app" / "dashboard.html")
 
 
 def make_pool(url=None, **kwargs) -> ConnectionPool:
@@ -69,6 +77,9 @@ def audit(conn, tenant, event_id=None, order_id=None) -> dict:
         row["history"] = cur.execute(
             "SELECT * FROM refund_events WHERE refund_id = %s ORDER BY id",
             (row["id"],)).fetchall()
+        row["photos"] = cur.execute(
+            "SELECT sha256, damage, shows_item, model, at FROM refund_photos "
+            "WHERE refund_id = %s ORDER BY at", (row["id"],)).fetchall()
         refunds.append(row)
     return {"messages": events, "actions": steps, "refunds": refunds}
 
@@ -84,9 +95,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def body(self) -> dict:
+    def send_file(self, content_type: str, data: bytes):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                         "connect-src 'self'; img-src blob:")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self, limit=20_000) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
-        if not 0 < length <= 20_000:
+        if not 0 < length <= limit:
             raise ValueError("body missing or too large")
         data = json.loads(self.rfile.read(length))
         if not isinstance(data, dict):
@@ -107,8 +129,10 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.pool.connection() as conn:
                     conn.execute("SELECT 1")
                 return self.send(200, {"ok": True, "model": bool(llm.providers())})
+            if method == "GET" and url.path == "/dashboard":
+                return self.send_file("text/html; charset=utf-8", PAGE.read_bytes())
             if method == "POST" and url.path == "/webhook":
-                event = self.body()
+                event = self.body(6_000_000)  # room for a photo
                 with self.server.pool.connection() as conn:
                     return self.send(200, agent.handle(conn, event))
             self.admin(method, url)
@@ -116,6 +140,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": str(e)})
         except Exception:
             log.exception("request failed")
+            tenant = str(event.get("tenant")) if event else ""
+            if tenant in actions.DEFAULT_RULES:
+                self.server.failures[tenant] += 1
             text = event.get("text") if event else None
             language = llm.guess_language(str(text or ""))
             # 503 so the channel delivers the message again.
@@ -131,8 +158,11 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and url.path == "/approvals":
                 rows = conn.cursor(row_factory=dict_row).execute(
                     "SELECT r.id, r.tenant, r.order_id, r.amount_bdt, r.created_at, "
-                    "o.item, o.status, o.payment, o.phone FROM refunds r "
+                    "o.item, o.status, o.payment, o.phone, "
+                    "p.damage AS photo_damage, p.shows_item AS photo_shows_item FROM refunds r "
                     "JOIN orders o USING (tenant, order_id) "
+                    "LEFT JOIN LATERAL (SELECT damage, shows_item FROM refund_photos "
+                    "WHERE refund_id = r.id ORDER BY at DESC LIMIT 1) p ON true "
                     "WHERE r.state = 'pending_approval' ORDER BY r.id").fetchall()
                 return self.send(200, {"pending": rows})
             if method == "POST" and decision:
@@ -141,6 +171,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, {"refund": ledger.get(conn, refund_id)})
                 return self.send(409, {"error": "no pending refund with that ID; "
                                                 "it may already be decided"})
+            if method == "GET" and url.path == "/metrics":
+                return self.send(200, metrics.collect(conn, dict(self.server.failures)))
+            photo = re.fullmatch(r"/refunds/(\d{1,18})/photo", url.path)
+            if method == "GET" and photo:
+                row = conn.execute("SELECT mime, image FROM refund_photos WHERE refund_id = %s "
+                                   "ORDER BY at DESC LIMIT 1", (int(photo[1]),)).fetchone()
+                if row:
+                    return self.send_file(row[0], bytes(row[1]))
             if method == "GET" and url.path == "/audit":
                 q = {k: v[0] for k, v in parse_qs(url.query).items()}
                 if "tenant" not in q or not ({"event_id", "order_id"} & set(q)):
@@ -169,6 +207,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, address, pool):
         super().__init__(address, Handler)
         self.pool = pool
+        self.failures = Counter()  # per brand, since this server started
 
 
 def main():

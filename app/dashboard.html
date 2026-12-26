@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support agent dashboard</title>
+<style>
+body{font:15px/1.4 system-ui,sans-serif;margin:24px;background:#10151f;color:#e8ecf4}
+input,button{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #3a455e;background:#182034;color:inherit}
+button{cursor:pointer}
+table{border-collapse:collapse;margin:14px 0;min-width:520px}
+th,td{border-bottom:1px solid #2a3348;padding:6px 14px;text-align:left}
+.alert{background:#4a1f24;border-left:4px solid #ff6b6b;padding:8px 12px;margin:6px 0}
+.ok{color:#63d297}
+img{max-width:320px;max-height:240px;display:block;margin-top:6px}
+</style>
+<h1>Support agent dashboard</h1>
+<form id="f"><input id="token" type="password" placeholder="Approver token" autocomplete="off" size="40">
+<button>Show</button> <span id="status"></span></form>
+<div id="alerts"></div><div id="brands"></div><h2>Pending approvals</h2><div id="pending"></div>
+<script>
+"use strict";
+let token = "", timer;
+const $ = (id) => document.getElementById(id);
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+async function get(path) {
+  const r = await fetch(path, { headers: { Authorization: "Bearer " + token } });
+  if (!r.ok) throw new Error(r.status === 401 ? "Wrong token" : "Error " + r.status);
+  return r;
+}
+function table(head, rows) {
+  const t = el("table");
+  for (const [i, row] of [head, ...rows].entries()) {
+    const tr = el("tr");
+    for (const cell of row) {
+      const td = el(i ? "td" : "th");
+      cell instanceof Node ? td.append(cell) : (td.textContent = cell);
+      tr.append(td);
+    }
+    t.append(tr);
+  }
+  return t;
+}
+function photoCell(p) {
+  const box = el("div");
+  if (!p.photo_damage) return el("span", "no photo");
+  box.append(el("div", "damage: " + p.photo_damage + ", ordered item: " + p.photo_shows_item));
+  const b = el("button", "View photo");
+  b.onclick = async () => {
+    const img = el("img");
+    img.src = URL.createObjectURL(await (await get("/refunds/" + p.id + "/photo")).blob());
+    b.replaceWith(img);
+  };
+  box.append(b);
+  return box;
+}
+let shown = "";
+async function load() {
+  try {
+    const m = await (await get("/metrics")).json();
+    const names = Object.keys(m.brands);
+    const rows = [
+      ["Messages", "messages"], ["Cost (USD)", "cost_usd"], ["Cost per message", "cost_per_message"],
+      ["Median ms", "p50_ms"], ["95th percentile ms", "p95_ms"], ["Keyword-rule fallbacks", "model_fallbacks"],
+      ["Failed requests", "failed_requests"], ["Payment errors (retried)", "payment_errors"],
+      ["Refunds needing a person", "needs_human"], ["Stuck refunds", "stuck"],
+      ["Open handovers", "open_handovers"], ["Pending approvals", "pending_approvals"], ["Pending BDT", "pending_bdt"],
+    ].map(([label, key]) => [label, ...names.map((n) => {
+      const v = m.brands[n][key];
+      return key.startsWith("cost") ? v.toFixed(6) : String(v);
+    })]);
+    $("brands").replaceChildren(table(["Last 24 hours", ...names], rows));
+    const list = names.flatMap((n) => m.brands[n].alerts.map((a) => el("div", n + ": " + a, "alert")));
+    $("alerts").replaceChildren(...(list.length ? list : [el("p", "No alerts", "ok")]));
+    const pending = (await (await get("/approvals")).json()).pending;
+    const key = JSON.stringify(pending);
+    if (key !== shown) {  // keep an opened photo on screen between refreshes
+      shown = key;
+      $("pending").replaceChildren(table(["ID", "Brand", "Order", "Item", "BDT", "Photo check"],
+        pending.map((p) => [p.id, p.tenant, p.order_id, p.item, p.amount_bdt, photoCell(p)])));
+    }
+    $("status").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+}
+$("f").onsubmit = (e) => {
+  e.preventDefault();
+  token = $("token").value.trim();
+  shown = "";
+  clearInterval(timer);
+  timer = setInterval(load, 15000);
+  load();
+};
+</script>
+</html>
