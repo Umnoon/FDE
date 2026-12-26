@@ -19,7 +19,9 @@ SCHEMA = Path(__file__).with_name("schema.sql")
 
 
 def create_tables(conn):
-    conn.execute(SCHEMA.read_text(encoding="utf-8"))
+    with conn.transaction():  # the server and worker may start at the same moment
+        conn.execute("SELECT pg_advisory_xact_lock(727001)")
+        conn.execute(SCHEMA.read_text(encoding="utf-8"))
 
 
 def idempotency_key(refund) -> str:

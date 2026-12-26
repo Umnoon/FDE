@@ -1,10 +1,27 @@
-# Local development only. The password here protects nothing but your own machine.
+# Default: only Postgres and RabbitMQ, for development and tests.
+# Whole system:  docker compose --profile app up -d --build --wait
+# Only port 8000 is reachable from outside; everything else is bound to 127.0.0.1.
+x-app: &app
+  build: .
+  image: support-agent
+  profiles: [app]
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql://support:${POSTGRES_PASSWORD:-local-dev-only}@postgres:5432/support
+    RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+    PAYMENTS_URL: http://payments:9000
+    APPROVER_TOKENS: ${APPROVER_TOKENS:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+    OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-}
+    FALLBACK_API_KEY: ${FALLBACK_API_KEY:-}
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: support
-      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
       POSTGRES_DB: support
     ports:
       - "127.0.0.1:5433:5432"
@@ -16,6 +33,7 @@ services:
       retries: 30
 
   rabbitmq:
+    restart: unless-stopped
     image: rabbitmq:4-management-alpine
     hostname: rabbitmq   # data is stored under the hostname, so keep it fixed
     ports:
@@ -27,6 +45,29 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       retries: 30
+
+  server:
+    <<: *app
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 5s
+      retries: 20
+
+  worker:
+    <<: *app
+    command: python -m app.worker
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      payments: {condition: service_started}
+
+  payments:   # the client's mock, unchanged
+    <<: *app
+    command: python "FDE data pack/fde-data-pack/mock_payments.py"
 
 volumes:
   pgdata:
