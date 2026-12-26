@@ -2,99 +2,160 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Support agent dashboard</title>
+<title>Support operations</title>
 <style>
-body{font:15px/1.4 system-ui,sans-serif;margin:24px;background:#10151f;color:#e8ecf4}
-input,button{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #3a455e;background:#182034;color:inherit}
-button{cursor:pointer}
-table{border-collapse:collapse;margin:14px 0;min-width:520px}
-th,td{border-bottom:1px solid #2a3348;padding:6px 14px;text-align:left}
-.alert{background:#4a1f24;border-left:4px solid #ff6b6b;padding:8px 12px;margin:6px 0}
-.ok{color:#63d297}
-img{max-width:320px;max-height:240px;display:block;margin-top:6px}
+:root{--page:#f4f5f7;--card:#fff;--ink:#14171f;--soft:#5d6472;--line:#e4e6eb;--accent:#2a5bd7;
+  --good:#1f7a45;--good-bg:#e7f4ec;--warn:#8a5a00;--warn-bg:#fdf2d9;--bad:#b3261e;--bad-bg:#fceae8}
+@media (prefers-color-scheme:dark){:root{--page:#0f1116;--card:#181b22;--ink:#eceef3;--soft:#9aa2b1;--line:#282d37;--accent:#7ea2ff;
+  --good:#6fd39a;--good-bg:#14301f;--warn:#f1c265;--warn-bg:#342809;--bad:#ff9a92;--bad-bg:#3a1816}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI","Nirmala UI",sans-serif}
+[hidden]{display:none!important}
+main{max-width:1060px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:32px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.soft{color:var(--soft);font-size:13px}
+input,button{font:inherit;border-radius:8px;border:1px solid var(--line);padding:9px 14px;background:var(--card);color:inherit}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+#login{max-width:380px;margin:12vh auto;display:grid;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.tile b{display:block;font-size:28px;font-weight:650;margin-top:2px}
+.brand h3{margin:0 0 12px;font-size:17px;text-transform:capitalize;display:flex;justify-content:space-between;align-items:center}
+.brand dl{display:grid;grid-template-columns:1fr auto;gap:7px 12px;margin:0}
+.brand dt{color:var(--soft)}.brand dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:550}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:99px;padding:3px 10px;background:var(--page);color:var(--soft);text-transform:none}
+.good{background:var(--good-bg);color:var(--good)}.warn{background:var(--warn-bg);color:var(--warn)}.bad{background:var(--bad-bg);color:var(--bad)}
+.alert{border-radius:10px;padding:10px 14px;margin-bottom:8px}
+.row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.row .what{flex:1;min-width:220px}.row .money{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.row .check{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row img{width:100%;max-height:360px;object-fit:contain;border-radius:8px;background:var(--page)}
 </style>
-<h1>Support agent dashboard</h1>
-<form id="f"><input id="token" type="password" placeholder="Approver token" autocomplete="off" size="40">
-<button>Show</button> <span id="status"></span></form>
-<div id="alerts"></div><div id="brands"></div><h2>Pending approvals</h2><div id="pending"></div>
+<main>
+<form id="login" class="card">
+  <h1>Support operations</h1>
+  <div class="soft">Enter your approver token to see the figures for each brand.</div>
+  <input id="token" type="password" placeholder="Approver token" autocomplete="off" required>
+  <button class="primary">Open dashboard</button>
+  <div id="error" class="soft"></div>
+</form>
+<div id="app" hidden>
+  <header>
+    <div><h1>Support operations</h1><div class="soft" id="status"></div></div>
+    <button id="out" type="button">Sign out</button>
+  </header>
+  <div id="alerts"></div>
+  <div class="grid" id="totals"></div>
+  <h2>By brand <span class="soft">last 24 hours</span></h2>
+  <div class="grid" id="brands"></div>
+  <h2>Waiting for approval</h2>
+  <div id="pending"></div>
+</div>
+</main>
 <script>
 "use strict";
-let token = "", timer;
+let token = "", timer, shown = null;
 const $ = (id) => document.getElementById(id);
-function el(tag, text, cls) {
+function el(tag, cls, ...children) {
   const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
   if (cls) e.className = cls;
+  e.append(...children);  // text is added as text, never as HTML
   return e;
 }
 async function get(path) {
   const r = await fetch(path, { headers: { Authorization: "Bearer " + token } });
-  if (!r.ok) throw new Error(r.status === 401 ? "Wrong token" : "Error " + r.status);
+  if (!r.ok) throw new Error(r.status === 401 ? "That token was not accepted." : "The server returned error " + r.status + ".");
   return r;
 }
-function table(head, rows) {
-  const t = el("table");
-  for (const [i, row] of [head, ...rows].entries()) {
-    const tr = el("tr");
-    for (const cell of row) {
-      const td = el(i ? "td" : "th");
-      cell instanceof Node ? td.append(cell) : (td.textContent = cell);
-      tr.append(td);
-    }
-    t.append(tr);
+const number = (n) => n.toLocaleString("en-US");
+const seconds = (ms) => ms ? (ms / 1000).toFixed(1) + " s" : "–";
+const tile = (label, value) => el("div", "card tile", el("span", "soft", label), el("b", "", value));
+
+function brandCard(name, b) {
+  const state = b.alerts.length ? el("span", "badge bad", "⚠ " + b.alerts.length + " alert" + (b.alerts.length > 1 ? "s" : ""))
+                                : el("span", "badge good", "✓ Healthy");
+  const list = el("dl");
+  for (const [label, value] of [
+    ["Messages", number(b.messages)],
+    ["Cost per message", b.messages ? "$" + b.cost_per_message.toFixed(5) : "–"],
+    ["Typical reply", seconds(b.p50_ms)],
+    ["Slowest 5% over", seconds(b.p95_ms)],
+    ["Pending approvals", number(b.pending_approvals)],
+    ["Open handovers", number(b.open_handovers)],
+    ["Keyword-rule fallbacks", number(b.model_fallbacks)],
+    ["Failed requests", number(b.failed_requests)],
+    ["Payment retries", number(b.payment_errors)],
+    ["Refunds needing a person", number(b.needs_human)],
+    ["Stuck refunds", number(b.stuck)],
+  ]) list.append(el("dt", "", label), el("dd", "", value));
+  return el("div", "card brand", el("h3", "", name, state), list);
+}
+
+function verdict(label, answer, goodWhen) {
+  const cls = answer === goodWhen ? "good" : answer === "no" ? "bad" : "warn";
+  const word = { yes: "yes", no: "no", unclear: "unclear", not_checked: "not checked" }[answer] || answer;
+  return el("span", "badge " + cls, label + ": " + word);
+}
+
+function approvalRow(p) {
+  const check = el("div", "check");
+  const row = el("div", "card row",
+    el("div", "what", el("b", "", p.item), el("div", "soft", p.order_id + " · " + p.tenant + " · " + p.payment + " · refund #" + p.id)),
+    check, el("div", "money", "BDT " + number(p.amount_bdt)));
+  if (!p.photo_damage) {
+    check.append(el("span", "badge", "No photo"));
+    return row;
   }
-  return t;
-}
-function photoCell(p) {
-  const box = el("div");
-  if (!p.photo_damage) return el("span", "no photo");
-  box.append(el("div", "damage: " + p.photo_damage + ", ordered item: " + p.photo_shows_item));
-  const b = el("button", "View photo");
-  b.onclick = async () => {
+  const button = el("button", "", "View photo");
+  button.type = "button";
+  button.onclick = async () => {
     const img = el("img");
+    img.alt = "Customer's photo for " + p.order_id;
     img.src = URL.createObjectURL(await (await get("/refunds/" + p.id + "/photo")).blob());
-    b.replaceWith(img);
+    row.append(img);
+    button.remove();
   };
-  box.append(b);
-  return box;
+  check.append(verdict("Damage", p.photo_damage, "yes"), verdict("Ordered item", p.photo_shows_item, "yes"), button);
+  return row;
 }
-let shown = "";
+
 async function load() {
   try {
-    const m = await (await get("/metrics")).json();
-    const names = Object.keys(m.brands);
-    const rows = [
-      ["Messages", "messages"], ["Cost (USD)", "cost_usd"], ["Cost per message", "cost_per_message"],
-      ["Median ms", "p50_ms"], ["95th percentile ms", "p95_ms"], ["Keyword-rule fallbacks", "model_fallbacks"],
-      ["Failed requests", "failed_requests"], ["Payment errors (retried)", "payment_errors"],
-      ["Refunds needing a person", "needs_human"], ["Stuck refunds", "stuck"],
-      ["Open handovers", "open_handovers"], ["Pending approvals", "pending_approvals"], ["Pending BDT", "pending_bdt"],
-    ].map(([label, key]) => [label, ...names.map((n) => {
-      const v = m.brands[n][key];
-      return key.startsWith("cost") ? v.toFixed(6) : String(v);
-    })]);
-    $("brands").replaceChildren(table(["Last 24 hours", ...names], rows));
-    const list = names.flatMap((n) => m.brands[n].alerts.map((a) => el("div", n + ": " + a, "alert")));
-    $("alerts").replaceChildren(...(list.length ? list : [el("p", "No alerts", "ok")]));
+    const brands = (await (await get("/metrics")).json()).brands;
     const pending = (await (await get("/approvals")).json()).pending;
+    const all = Object.values(brands), sum = (key) => all.reduce((t, b) => t + b[key], 0);
+    $("login").hidden = true;
+    $("app").hidden = false;
+    $("alerts").replaceChildren(...Object.entries(brands).flatMap(([name, b]) =>
+      b.alerts.map((a) => el("div", "alert bad", "⚠ " + name + ": " + a))));
+    $("totals").replaceChildren(
+      tile("Messages, 24 hours", number(sum("messages"))),
+      tile("Waiting for approval", number(sum("pending_approvals"))),
+      tile("Money waiting", "BDT " + number(sum("pending_bdt"))),
+      tile("Model cost, 24 hours", "$" + sum("cost_usd").toFixed(4)));
+    $("brands").replaceChildren(...Object.entries(brands).map(([name, b]) => brandCard(name, b)));
     const key = JSON.stringify(pending);
-    if (key !== shown) {  // keep an opened photo on screen between refreshes
+    if (key !== shown) {  // keeps an opened photo on screen between refreshes
       shown = key;
-      $("pending").replaceChildren(table(["ID", "Brand", "Order", "Item", "BDT", "Photo check"],
-        pending.map((p) => [p.id, p.tenant, p.order_id, p.item, p.amount_bdt, photoCell(p)])));
+      $("pending").replaceChildren(...(pending.length ? pending.map(approvalRow)
+        : [el("div", "card soft", "Nothing is waiting.")]));
     }
-    $("status").textContent = "Updated " + new Date().toLocaleTimeString();
+    $("status").textContent = "Updated " + new Date().toLocaleTimeString() + " · refreshes every 15 seconds";
   } catch (e) {
-    $("status").textContent = e.message;
+    ($("app").hidden ? $("error") : $("status")).textContent = e.message;
   }
 }
-$("f").onsubmit = (e) => {
+
+$("login").onsubmit = (e) => {
   e.preventDefault();
   token = $("token").value.trim();
-  shown = "";
+  $("error").textContent = "";
   clearInterval(timer);
   timer = setInterval(load, 15000);
   load();
 };
+$("out").onclick = () => location.reload();  // the token lives only in this page
 </script>
 </html>
