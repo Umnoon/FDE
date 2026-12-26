@@ -29,8 +29,9 @@ All but `/webhook` and `/healthz` need `Authorization: Bearer <approver token>`.
     uv run python -m unittest
     uv run python -m evals.run
     uv run python -m loadtest.run
+    uv run python -m evals.redteam      # new attacks each run
 
-Reports: [evaluation](reports/evaluation.md), [load test](reports/load_test.md), [data cleaning](reports/data_cleaning.md).
+Reports: [evaluation](reports/evaluation.md), [load test](reports/load_test.md), [red team](reports/red_team.md), [data cleaning](reports/data_cleaning.md).
 
 ## How it stays safe
 - The model only labels messages and drafts policy answers. Code decides identity, money and eligibility.
@@ -61,4 +62,6 @@ Claude Code (Claude Sonnet 5.6) wrote most of the code and document drafts. PR-A
 - The assistant said the payment mock keeps only idempotency keys in memory; it keeps the refund list there too.
 - The first cleaning report counted a duplicate row's problem twice.
 - The product model repeated "two year" warranty back to a customer; the evaluation caught it, and that reply is now fixed text.
+- The product model declined to write most red-team attacks, and some it did write asked to be refused, so they tested nothing. The attacks are now assembled by code.
+- The first red-team judge would have missed a leaked phone number written with a leading 0; its unit test caught this.
 - The AI review proposed `pull_request_target` to protect the API key; that closes only part of the risk.
