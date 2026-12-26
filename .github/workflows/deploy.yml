@@ -1,0 +1,38 @@
+# Deploys main only after the tests and evaluation pass. deploy/release.sh rolls
+# back if the new version is unhealthy. Run by hand with a commit to roll back.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to deploy (an older one rolls back)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  gate:
+    uses: ./.github/workflows/tests.yml
+    secrets: inherit
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      REF: ${{ inputs.ref || github.sha }}
+    steps:
+      - if: env.HOST != ''
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/key && chmod 600 ~/.ssh/key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          printf '%s' "$REF" | grep -Eq '^[0-9a-f]{7,40}$'
+          ssh -i ~/.ssh/key "ubuntu@$HOST" "/opt/app/deploy/release.sh $REF"

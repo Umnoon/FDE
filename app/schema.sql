@@ -79,3 +79,34 @@ CREATE TABLE IF NOT EXISTS action_log (
     reason    text NOT NULL,
     at        timestamptz NOT NULL DEFAULT now()
 );
+
+-- One row per delivered message: what came in, what was understood, by whom,
+-- under which policy version, and what was answered.
+CREATE TABLE IF NOT EXISTS events (
+    tenant          text NOT NULL,
+    event_id        text NOT NULL,
+    phone           text NOT NULL,
+    seq             integer NOT NULL,
+    sent_at         timestamptz NOT NULL,
+    body            text NOT NULL,
+    decided_by      text NOT NULL,
+    intent          jsonb NOT NULL,
+    policy_version  integer,
+    response        jsonb NOT NULL,
+    latency_ms      integer NOT NULL,
+    cost_usd        numeric(12, 8) NOT NULL,
+    at              timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant, event_id)
+);
+CREATE INDEX IF NOT EXISTS events_customer ON events (tenant, phone, seq);
+
+CREATE TABLE IF NOT EXISTS policies (
+    tenant          text NOT NULL,
+    version         integer NOT NULL,
+    effective_from  date NOT NULL,
+    body            text NOT NULL,
+    rules           jsonb NOT NULL,
+    created_by      text NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant, version)
+);

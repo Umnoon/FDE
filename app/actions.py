@@ -15,12 +15,15 @@ from app import ledger
 from app.orders import Order, normalise_phone
 
 # Only what a brand's policy actually says. Anything it does not cover goes to a
-# person. These become dated policy versions in the next step.
-CANCEL_RULES = {   # (brand, payment or None for any) -> statuses that may cancel
-    ("bytekart", None): {"placed", "packed"},
-    ("greenleaf", "COD"): {"placed", "packed", "shipped"},
+# person. These are the first version of each brand's rules; later versions are
+# stored in the database (see policies.py).
+# "cancel": payment method ("*" for any) -> statuses that may be cancelled.
+DEFAULT_RULES = {
+    "bytekart": {"cancel": {"*": ["placed", "packed"]},
+                 "address": ["placed", "packed"]},
+    "greenleaf": {"cancel": {"COD": ["placed", "packed", "shipped"]}},
+    "aurora": {},
 }
-ADDRESS_RULES = {"bytekart": {"placed", "packed"}}
 
 
 @dataclass(frozen=True)
@@ -116,10 +119,14 @@ def lookup(conn, customer: Customer, order_id: str, actor: str) -> Result:
                          lambda order: Result("done", "found", order))
 
 
-def cancel(conn, customer: Customer, order_id: str, actor: str) -> Result:
+def cancel(conn, customer: Customer, order_id: str, actor: str,
+           rules: dict | None = None) -> Result:
+    if rules is None:
+        rules = DEFAULT_RULES.get(customer.tenant, {})
+
     def decide(order):
-        allowed = (CANCEL_RULES.get((order.tenant, order.payment))
-                   or CANCEL_RULES.get((order.tenant, None)))
+        by_payment = rules.get("cancel", {})
+        allowed = by_payment.get(order.payment) or by_payment.get("*")
         if order.status == "cancelled":
             return Result("unchanged", "already cancelled", order)
         if order.status is None:
@@ -147,11 +154,13 @@ def cancel(conn, customer: Customer, order_id: str, actor: str) -> Result:
 
 
 def change_address(conn, customer: Customer, order_id: str, address: str,
-                   actor: str) -> Result:
+                   actor: str, rules: dict | None = None) -> Result:
     address = " ".join(address.split())
+    if rules is None:
+        rules = DEFAULT_RULES.get(customer.tenant, {})
 
     def decide(order):
-        allowed = ADDRESS_RULES.get(order.tenant)
+        allowed = rules.get("address")
         if order.status in ("cancelled", "delivered"):
             return Result("refused", f"already {order.status}", order)
         if order.status is None:
