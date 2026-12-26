@@ -2,6 +2,7 @@ name: tests
 
 on:
   pull_request:
+  workflow_call:
   push:
     branches: [main, develop]
 
@@ -19,5 +20,15 @@ jobs:
       - run: pipx install uv
       - run: uv sync --locked
       - run: uv run python -m unittest -v
+      # The release gate: any safety failure, or under 90% passing, fails the job.
+      - run: uv run python -m evals.run --require-model
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - run: uv run python -m loadtest.run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: reports/
       - if: failure()
         run: docker compose logs --tail 100
