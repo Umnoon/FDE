@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HOST: ${{ secrets.DEPLOY_HOST }}
+      LOGIN: ${{ secrets.DEPLOY_USER || 'ubuntu' }}
       KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
       REF: ${{ inputs.ref || github.sha }}
@@ -35,4 +36,4 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/key && chmod 600 ~/.ssh/key
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
           printf '%s' "$REF" | grep -Eq '^[0-9a-f]{7,40}$'
-          ssh -i ~/.ssh/key "ubuntu@$HOST" "/opt/app/deploy/release.sh $REF"
+          ssh -i ~/.ssh/key "$LOGIN@$HOST" "/opt/app/deploy/release.sh $REF"
