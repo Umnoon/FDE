@@ -33,7 +33,9 @@ jobs:
       - if: env.HOST != ''
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/key && chmod 600 ~/.ssh/key
-          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          # A secret pasted on Windows has CRLF line endings, which ssh rejects.
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/key && chmod 600 ~/.ssh/key
+          printf '%s\n' "$KNOWN" | tr -d '\r' > ~/.ssh/known_hosts
+          ssh-keygen -y -P '' -f ~/.ssh/key > /dev/null || { echo "DEPLOY_SSH_KEY is not a complete, unencrypted private key"; exit 1; }
           printf '%s' "$REF" | grep -Eq '^[0-9a-f]{7,40}$'
           ssh -i ~/.ssh/key "$LOGIN@$HOST" "/opt/app/deploy/release.sh $REF"
