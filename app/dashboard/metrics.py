@@ -1,7 +1,7 @@
 """Figures and alerts per brand for the dashboard. Read-only."""
 from psycopg.rows import dict_row
 
-from app import actions
+from app.conversation import actions
 
 P95_MS = 8000
 COST_USD = 0.005

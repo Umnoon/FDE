@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.orders import load_orders, normalise_phone
+from app.data.orders import load_orders, normalise_phone
 
 SOURCE = (Path(__file__).resolve().parent.parent
           / "FDE data pack" / "fde-data-pack" / "orders.csv")

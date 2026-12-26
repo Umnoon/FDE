@@ -3,8 +3,10 @@ import base64
 import unittest
 from unittest import mock
 
-from app import actions, agent, llm, media, metrics, policies
-from app.orders import load_orders
+from app.ai import llm, media
+from app.conversation import actions, agent, policies
+from app.dashboard import metrics
+from app.data.orders import load_orders
 from app import config
 from tests.test_ledger import LedgerDatabase
 

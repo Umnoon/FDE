@@ -2,9 +2,9 @@
 import unittest
 from pathlib import Path
 
-from app import actions
-from app.actions import Customer
-from app.orders import load_orders
+from app.conversation import actions
+from app.conversation.actions import Customer
+from app.data.orders import load_orders
 from tests.test_ledger import LedgerDatabase, order
 
 SOURCE = (Path(__file__).resolve().parent.parent
